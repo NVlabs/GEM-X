@@ -166,9 +166,14 @@ class Native77Pose2D(nn.Module):
 
 
 def load_native77_detector(
-    checkpoint: str | PathLike[str], *, release_id: str, device="cpu", batch_size: int = 16
+    checkpoint: str | PathLike[str],
+    *,
+    release_id: str,
+    device="cpu",
+    batch_size: int = 16,
+    fused_qkv: bool = True,
 ) -> Native77Pose2D:
-    """Load an existing native77 checkpoint; no model download is performed."""
+    """Load a local native77 checkpoint and use optional CUDA QKV when available."""
     state = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)["state_dict"]
     converted = {
         f"backbone.encoder.{key}": value
@@ -187,4 +192,9 @@ def load_native77_detector(
     with torch.device("meta"):
         model = Native77Model()
     model.load_state_dict(converted, strict=True, assign=True)
-    return Native77Pose2D(model.to(device), release_id=release_id, batch_size=batch_size)
+    model = model.to(device).eval()
+    if fused_qkv and next(model.parameters()).is_cuda:
+        from ..backbones.fused_qkv import prepare_detector_qkv
+
+        prepare_detector_qkv(model)
+    return Native77Pose2D(model, release_id=release_id, batch_size=batch_size)

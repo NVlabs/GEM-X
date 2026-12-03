@@ -1,0 +1,2 @@
+include README.md
+recursive-include gemx_detector_cuda/csrc *.cpp *.cu *.h

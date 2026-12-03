@@ -43,6 +43,10 @@ python -m pip install -e '.[eval]'    # Native Hand evaluation and caller-define
 python -m pip install -e '.[dev]'     # Tests, formatting and wheel builds
 ```
 
+For the optional native77 CUDA QKV kernel, use `pip install 'gem[cuda]'` from an
+index that serves a wheel for your Python and PyTorch CUDA build. For a local
+build, see [the extension build instructions](../extensions/detector_cuda/README.md).
+
 Automatic Body Pose (`pose-image` or `pose-video` with `--task body` and no
 `--boxes`) and Body Motion share a local person detector checkpoint; follow the
 [YOLOX download and extraction steps](PRETRAINED_MODELS.md#person-detector-for-body-motion).

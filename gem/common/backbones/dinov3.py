@@ -51,7 +51,8 @@ class _BF16DetectorRope(nn.Module):
         coords = 2.0 * coords - 1.0
         angles = 2 * math.pi * coords[:, :, None] / self.periods.to(torch.bfloat16)[None, None]
         angles = angles.flatten(1, 2).tile(2)
-        return angles.cos(), angles.sin()
+        phases = angles.cos(), angles.sin()
+        return torch.stack(phases) if getattr(self, "_stack_phases", False) else phases
 
 
 class _BF16DetectorAttention(DINOv3ViTAttention):
@@ -76,7 +77,13 @@ class _BF16DetectorAttention(DINOv3ViTAttention):
         for name in ("q_proj", "k_proj", "v_proj", "o_proj"):
             setattr(self, name, getattr(attention, name))
 
-    def forward(self, hidden_states, attention_mask=None, position_embeddings=None, **kwargs):
+    def _project_qkv(self, hidden_states, position_embeddings):
+        if hasattr(self, "_packed_qkv_weight"):
+            from .fused_qkv import projected_qkv
+
+            projected = projected_qkv(self, hidden_states, position_embeddings)
+            if projected is not None:
+                return projected
         batch, patches, _ = hidden_states.shape
         # A packed projection is numerically significant here: separate GEMMs
         # can fall on opposite sides of a subsequent BF16 rounding boundary.
@@ -89,13 +96,18 @@ class _BF16DetectorAttention(DINOv3ViTAttention):
         query, key = apply_rotary_pos_emb(
             query.to(torch.bfloat16), key.to(torch.bfloat16), *position_embeddings
         )
+        return query.to(value.dtype), key.to(value.dtype), value
+
+    def forward(self, hidden_states, attention_mask=None, position_embeddings=None, **kwargs):
+        batch, patches, _ = hidden_states.shape
+        query, key, value = self._project_qkv(hidden_states, position_embeddings)
         attention = ALL_ATTENTION_FUNCTIONS.get_interface(
             self.config._attn_implementation, eager_attention_forward
         )
         output, weights = attention(
             self,
-            query.to(value.dtype),
-            key.to(value.dtype),
+            query,
+            key,
             value,
             attention_mask,
             dropout=self.dropout if self.training else 0.0,
