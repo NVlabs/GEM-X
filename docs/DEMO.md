@@ -460,6 +460,10 @@ Body feature release needs its matching configuration and feature ID.
 `motion-video` uses these explicit settings rather than Pose's automatic
 checkpoint release discovery.
 
+Set `observations.fp16_mlp: true` to enable FP16 detector MLPs on Ampere or
+newer CUDA GPUs. Attention and residual activations use their existing FP32
+path. This option can change detector heatmaps and decoded keypoints.
+
 ```bash
 gem-infer motion-video --task body --input video.mp4 \
   --config docs/configs/body_video_native77.yaml \

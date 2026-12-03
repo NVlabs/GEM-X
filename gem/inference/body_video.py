@@ -148,6 +148,8 @@ def build_body_conditions(frames, config, *, device="cpu", progress=None):
         device=device,
         batch_size=observations.get("batch_size", 4),
     )
+    if observations.get("fp16_mlp", False):
+        detector.enable_fp16_mlp()
     keypoints = detector.predict(frames, tracks.boxes_xys)
     detector_release = detector.release_id
     del detector
