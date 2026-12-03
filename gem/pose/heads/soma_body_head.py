@@ -673,19 +673,25 @@ class SOMABodyHeadV2(nn.Module):
             return scale_raw
         raise RuntimeError(f"Unhandled scale_param_mode={self.scale_param_mode!r}")
 
-    def forward(self, x, cliff_cond=None, ray_feats=None, final_only=False, **kwargs):
+    def forward(
+        self, x, cliff_cond=None, ray_feats=None, final_only=False, tokens_only=False, **kwargs
+    ):
         """Args:
             x: (B, C, H, W) backbone feature map
             cliff_cond: (B, cliff_cond_dim) optional CLIFF bbox conditioning
             ray_feats: (B, H*W, ray_cond_dim) camera-ray Fourier features
             final_only: decode and retain only the final transformer layer;
                 valid only for a per-layer head whose caller disables auxiliary loss
+            tokens_only: return the final body query from a per-layer head.
         Returns:
+            The final query tensor when tokens_only is set, otherwise a
             PoseHeadOutput containing parameters, camera, stacked auxiliary
             predictions and the final global query token.
         """
         batch_size = x.shape[0]
         device, dtype = x.device, x.dtype
+        if tokens_only and not self.per_layer_predictions:
+            raise ValueError("tokens_only requires per_layer_predictions=true")
         if final_only and not self.per_layer_predictions:
             raise ValueError("final_only requires per_layer_predictions=true")
         feat = einops.rearrange(x, "b c h w -> b (h w) c")
@@ -709,8 +715,10 @@ class SOMABodyHeadV2(nn.Module):
             intermediates = self.transformer(
                 token,
                 context=feat,
-                return_intermediate=not final_only,
+                return_intermediate=not (final_only or tokens_only),
             )
+            if tokens_only:
+                return intermediates[:, 0]
             if final_only:
                 intermediates = [intermediates]
             pred_pose_list, pred_shape_list, pred_cam_list = [], [], []

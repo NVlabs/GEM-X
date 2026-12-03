@@ -7,8 +7,9 @@ import torch
 from torch import Tensor, nn
 
 from .conditioning import CliffConditioning, compute_crop_ray_angles, fourier_encode_angles
-from .heads.output import ImageCondition, PoseHeadOutput
+from .heads.output import ImageCondition, PoseHeadOutput, PoseTokenCondition
 from .tasks.base import PoseTask
+from .tasks.body import BodyTask
 
 
 class PoseModel(nn.Module):
@@ -49,7 +50,7 @@ class PoseModel(nn.Module):
         self.kp2d_translation = dict(kp2d_translation or {})
         self.pose_release_id = pose_release_id
 
-    def forward(self, batch: dict[str, Tensor]) -> PoseHeadOutput:
+    def _head_inputs(self, batch: dict[str, Tensor]) -> tuple[Tensor, Tensor | None, Tensor | None]:
         image = batch["img"]
         if self.backbone_input_crop_w is not None:
             start, stop = self.backbone_input_crop_w
@@ -65,6 +66,10 @@ class PoseModel(nn.Module):
                 bbox, batch["K_fullimg"], grid_hw=features.shape[-2:], crop_hw=image.shape[-2:]
             )
             ray_feats = fourier_encode_angles(angles, num_bands=self.ray_pe_num_bands)
+        return features, cliff, ray_feats
+
+    def forward(self, batch: dict[str, Tensor]) -> PoseHeadOutput:
+        features, cliff, ray_feats = self._head_inputs(batch)
         output = self.task(features, cliff_cond=cliff, ray_feats=ray_feats)
         if self.kp2d_head is not None:
             output.auxiliary["kp2d"] = self.kp2d_head(features)
@@ -78,3 +83,17 @@ class PoseModel(nn.Module):
         return ImageCondition(
             output.token, output.pred_cam, output.parameters, self.task.name, self.pose_release_id
         )
+
+    @torch.inference_mode()
+    def encode_tokens(self, batch: dict[str, Tensor]) -> PoseTokenCondition:
+        """Return the final query as a token condition for Motion.
+
+        Body heads with per-layer predictions can skip parameter decoding.
+        """
+        if self.training:
+            raise RuntimeError("encode_tokens requires model.eval()")
+        if not isinstance(self.task, BodyTask) or not self.task.head.per_layer_predictions:
+            return self.encode(batch)
+        features, cliff, ray_feats = self._head_inputs(batch)
+        tokens = self.task.head(features, cliff_cond=cliff, ray_feats=ray_feats, tokens_only=True)
+        return PoseTokenCondition(tokens, self.pose_release_id)
