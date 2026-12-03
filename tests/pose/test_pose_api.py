@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 import torch
@@ -9,10 +11,10 @@ from gem.common.backbones import DinoV3Backbone, dinov3_vith16plus_config
 from gem.pose import BodyTask, HandTask, PoseModel
 from gem.pose.api import PoseReleaseConfig, load_pose_checkpoint, load_pose_predictor
 from gem.pose.conditioning import CliffConditioning
-from gem.pose.heads import SOMABodyHeadV2, SOMAHandHeadV2
+from gem.pose.heads import PoseTokenCondition, SOMABodyHeadV2, SOMAHandHeadV2
 
 
-def tiny_model(task):
+def tiny_model(task, *, per_layer_predictions=True):
     backbone_config = dinov3_vith16plus_config()
     backbone_config.hidden_size = 16
     backbone_config.num_hidden_layers = 1
@@ -35,6 +37,7 @@ def tiny_model(task):
             scale_param_mode="direct",
             scale_parameterization="local56",
             fixed_global_scale=1.0,
+            per_layer_predictions=per_layer_predictions,
         )
         pose_task = BodyTask(SOMABodyHeadV2(**head))
     else:
@@ -53,6 +56,26 @@ def tiny_model(task):
         pose_release_id=release.pose_release_id,
     ).eval()
     return model, release
+
+
+@pytest.mark.parametrize("task, per_layer", [("body", True), ("body", False), ("hand", True)])
+def test_encode_tokens_matches_full_pose(task, per_layer):
+    model, _ = tiny_model(task, per_layer_predictions=per_layer)
+    batch = {
+        "img": torch.randn(1, 3, 32, 32),
+        "bbx_xys": torch.tensor([[16.0, 16.0, 20.0]]),
+        "K_fullimg": torch.tensor([[[80.0, 0.0, 16.0], [0.0, 80.0, 16.0], [0.0, 0.0, 1.0]]]),
+    }
+    expected = model.encode(batch)
+    if task == "body" and per_layer:
+        with patch.object(model.task.head, "_decode_single", side_effect=AssertionError):
+            condition = model.encode_tokens(batch)
+        assert type(condition) is PoseTokenCondition
+    else:
+        condition = model.encode_tokens(batch)
+        assert isinstance(condition, PoseTokenCondition)
+    torch.testing.assert_close(condition.pose_tokens, expected.pose_tokens, atol=0, rtol=0)
+    assert condition.feature_version == expected.feature_version
 
 
 @pytest.mark.parametrize("task", ["body", "hand"])

@@ -13,6 +13,7 @@ import torch
 from gem.inference import body_video
 from gem.inference.cli import main
 from gem.inference.video import VideoFrames
+from gem.pose.heads import PoseTokenCondition
 
 
 def config(mode="vipe"):
@@ -61,11 +62,11 @@ def mock_models(monkeypatch, events, encoded_cameras):
     )
 
     class Pose:
-        def encode(self, batch):
+        def encode_tokens(self, batch):
             encoded_cameras.append(batch["K_fullimg"].clone())
-            return SimpleNamespace(
-                feature_version="gem-pose-body-s240000-v1:pose_tokens",
-                pose_tokens=batch["K_fullimg"][:, 0, 0, None].expand(-1, 1024).clone(),
+            return PoseTokenCondition(
+                batch["K_fullimg"][:, 0, 0, None].expand(-1, 1024).clone(),
+                "gem-pose-body-s240000-v1",
             )
 
     monkeypatch.setattr(body_video, "load_pose_checkpoint", lambda *_a, **_k: Pose())

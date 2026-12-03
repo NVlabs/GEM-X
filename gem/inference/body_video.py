@@ -73,7 +73,7 @@ def motion_intrinsics(width, height, provided=None):
 
 @torch.inference_mode()
 def extract_body_features(frames, boxes, intrinsics, model, *, batch_size, device):
-    """Use the training crop and final query token; no body FK or mesh allocation."""
+    """Extract final pose queries using the Motion training crop."""
     if batch_size < 1:
         raise ValueError("Pose batch_size must be positive")
     tokens = []
@@ -88,7 +88,7 @@ def extract_body_features(frames, boxes, intrinsics, model, *, batch_size, devic
                 device=device,
                 crop_convention="motion_training",
             )
-            condition = model.encode(batch)
+            condition = model.encode_tokens(batch)
             feature_version = condition.feature_version
             tokens.append(condition.pose_tokens.cpu())
     return torch.cat(tokens), feature_version

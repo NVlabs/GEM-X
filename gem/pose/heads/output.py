@@ -18,8 +18,23 @@ class PoseHeadOutput:
     joint_tokens: Tensor | None = None
 
 
+class PoseTokenCondition:
+    """The final decoder query and the Pose release that produced it."""
+
+    def __init__(self, pose_tokens: Tensor, pose_release_id: str | None) -> None:
+        self.pose_tokens = pose_tokens
+        self.pose_release_id = pose_release_id
+
+    @property
+    def feature_version(self) -> str | None:
+        """Identify final-query features in the Motion cache format."""
+        if self.pose_release_id is None:
+            return None
+        return f"{self.pose_release_id}:pose_tokens"
+
+
 @dataclass
-class ImageCondition:
+class ImageCondition(PoseTokenCondition):
     """The final decoder query, crop camera and native model parameters.
 
     These are predictions in the supplied crop/canonical camera frame. Hand
@@ -31,10 +46,3 @@ class ImageCondition:
     parameters: dict[str, Tensor]
     task: str
     pose_release_id: str | None
-
-    @property
-    def feature_version(self) -> str | None:
-        """Identify final-query features in the existing Motion cache format."""
-        if self.pose_release_id is None:
-            return None
-        return f"{self.pose_release_id}:pose_tokens"

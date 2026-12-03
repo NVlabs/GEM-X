@@ -63,18 +63,19 @@ def test_matching_conditions_are_passed_to_eval_pipeline(native_conditions):
 
 def test_pose_tokens_use_the_existing_motion_cache_feature_version(native_conditions):
     from gem.pose.api import body_config
-    from gem.pose.heads.output import ImageCondition
+    from gem.pose.heads.output import ImageCondition, PoseTokenCondition
 
     native_spec, num_joints = native_conditions
     release = body_config()
     token = torch.randn(2, 1024)
-    condition = ImageCondition(token, torch.zeros(2, 3), {}, "body", release.pose_release_id)
+    full = ImageCondition(token, torch.zeros(2, 3), {}, "body", release.pose_release_id)
+    token_condition = PoseTokenCondition(token, release.pose_release_id)
     spec = MotionConditionSpec.from_pose(
-        condition,
+        token_condition,
         observation_source=native_spec["observation_source"],
         observation_joint_set=native_spec["observation_joint_set"],
     )
-    assert spec.pose_release_id == "gem-pose-body-s240000-v1:pose_tokens"
+    assert spec.pose_release_id == full.feature_version == "gem-pose-body-s240000-v1:pose_tokens"
     pipeline = RecordingPipeline(num_joints)
     expected = MotionConditionSpec(**{**native_spec, "pose_release_id": spec.pose_release_id})
     predictor = MotionPredictor(pipeline, expected)

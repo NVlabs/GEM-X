@@ -27,7 +27,7 @@ class MotionConditionSpec:
 
     @classmethod
     def from_pose(cls, condition, *, observation_source, observation_joint_set):
-        """Build the cache-compatible contract from a Pose ``ImageCondition``.
+        """Build the cache-compatible contract from a Pose token condition.
 
         The historical ``pose_release_id`` field stores a qualified feature
         version (``release:pose_tokens``), while Pose's own release ID names
