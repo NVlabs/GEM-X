@@ -13,6 +13,7 @@ observations:
   checkpoint: ../../weights/vitpose.pth
   release_id: vitpose77-dinov3-huge-metrosim-256x192-v1
   batch_size: 4
+  fp16_mlp: false
 detector:
   checkpoint: ../../weights/yolox_humanart.onnx
   device: cpu

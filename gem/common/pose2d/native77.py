@@ -8,6 +8,7 @@ confidence is the raw heatmap maximum, with no sigmoid or score threshold.
 """
 
 from collections.abc import Sequence
+from functools import partial
 from os import PathLike
 
 import cv2
@@ -123,6 +124,11 @@ class Native77Model(nn.Module):
         return self.keypoint_head(self.backbone(images))
 
 
+def _forward_mlp_in_weight_dtype(mlp, hidden_states):
+    dtype = mlp.gate_proj.weight.dtype
+    return type(mlp).forward(mlp, hidden_states.to(dtype)).to(hidden_states.dtype)
+
+
 class Native77Pose2D(nn.Module):
     """Batched RGB-to-keypoints inference with explicit detector release identity.
 
@@ -140,6 +146,25 @@ class Native77Pose2D(nn.Module):
         self.release_id = release_id
         self.batch_size = batch_size
         self.eval()
+
+    def enable_fp16_mlp(self) -> bool:
+        """Opt into FP16 MLP inference on a compatible CUDA detector."""
+        if self.training or self.model.training or not isinstance(self.model, Native77Model):
+            return False
+        parameter = next(self.model.parameters())
+        if not parameter.is_cuda or torch.cuda.get_device_capability(parameter.device)[0] < 8:
+            return False
+
+        from transformers.models.dinov3_vit.modeling_dinov3_vit import DINOv3ViTGatedMLP
+
+        layers = getattr(self.model.backbone.encoder, "layer", ())
+        mlps = [layer.mlp for layer in layers]
+        if not mlps or not all(type(mlp) is DINOv3ViTGatedMLP and not mlp.training for mlp in mlps):
+            return False
+        for mlp in mlps:
+            mlp.half()
+            mlp.forward = partial(_forward_mlp_in_weight_dtype, mlp)
+        return True
 
     @torch.inference_mode()
     def predict(self, frames_rgb: Sequence[np.ndarray], bboxes: Tensor) -> Tensor:
